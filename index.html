@@ -167,9 +167,10 @@ function paneEnv() {
 }
 const glass = new THREE.MeshStandardMaterial({ color: 0xf2ffd0, metalness: 1, roughness: .1, envMap: paneEnv(), envMapIntensity: 1, transparent: true, opacity: .17, blending: THREE.AdditiveBlending, depthWrite: false });
 
-// The black seam: height (sin of latitude) by angle around the head, in degrees (0 = front, + = the figure's left).
-// High behind the figure's right ear, a steep dive across the face, a lazy S toward its left side, low round the back.
-const SEAM = [[-180, -.05], [-150, .48], [-125, .7], [-108, .66], [-90, .42], [-72, .1], [-60, -.16], [-46, -.34], [-30, -.4], [-13, -.34], [2, -.24], [20, -.17], [40, -.17], [62, -.27], [90, -.4], [130, -.46], [180, -.05]];
+// The visor rim: height (sin of latitude) by angle around the head, in degrees from the front. Mirror-symmetric:
+// a little white bump at the centre of the forehead, lowest at the temples, then climbing diagonally to pass over the top-back.
+const HALF = [[0, -.04], [14, -.12], [30, -.33], [44, -.41], [58, -.33], [72, -.12], [90, .14], [110, .4], [135, .64], [160, .78], [180, .82]];
+const SEAM = [...HALF.slice(1).reverse().map(([d, y]) => [-d, y]), ...HALF];
 const seamTab = (() => {
   let a = new Float32Array(360);
   for (let d = 0, k = 0; d < 360; d++) {
@@ -187,7 +188,7 @@ function yb(th) {
   const f = ((th / D2R + 180) % 360 + 360) % 360, i = Math.floor(f) % 360;
   return lerp(seamTab[i], seamTab[(i + 1) % 360], f - Math.floor(f));
 }
-const domeDir = new THREE.Vector3(.38, .72, .58).normalize();
+const domeDir = new THREE.Vector3(.22, .74, .64).normalize();
 function domeGeo(R, south = false, cols = 200, rows = 56) {
   const pos = [], nor = [], uv = [], col = [], idx = [];
   const ua = new THREE.Vector3(0, 1, 0).cross(domeDir).normalize(), ub = domeDir.clone().cross(ua);
@@ -265,21 +266,39 @@ const bot = new THREE.Group();      // motion: float / tumble
 const spin = new THREE.Group();     // user drag rotation
 const body = new THREE.Group();     // the figure, centred
 bot.add(spin); spin.add(body); scene.add(bot);
-body.position.y = -1.56;
+body.position.y = -1.52;
 
-// head: slightly squashed white ball, lime dome, thick raised black seam
+// head: an egg-shaped helmet (wider and deeper than tall, nose slightly down), white shell at the back and under the face,
+// lime visor over the front and top, and a wide flat black rim between them
 const head = new THREE.Group();
-head.position.y = 2.16;
-const skull = new THREE.Group(); skull.scale.set(1, .91, .98); head.add(skull);
+head.position.set(0, 2.13, .05);
+const skull = new THREE.Group(); skull.scale.set(1, .88, 1.08); skull.rotation.x = .12; head.add(skull);
 skull.add(mesh(domeGeo(1, true), white));          // helmet shell (open where the visor sits)
-skull.add(mesh(domeGeo(.99), green));              // visor tint, set back
-const visor = mesh(domeGeo(1.004), glass); visor.renderOrder = 2; skull.add(visor);   // visor glass
-const pts = [];
-for (let i = 0; i < 360; i++) {
-  const th = i / 360 * TAU, y = yb(th), c = Math.sqrt(1 - y * y), r = 1.004;
-  pts.push(new THREE.Vector3(r * c * Math.sin(th), r * y, r * c * Math.cos(th)));
+skull.add(mesh(domeGeo(.992), green));              // visor tint, set back
+const visor = mesh(domeGeo(1.012), glass); visor.renderOrder = 2; skull.add(visor);   // visor glass, slightly proud
+{
+  const N = 420, M = 14, W = .075, H = .03, pos = [], idx = [], P = i => {
+    const th = i / N * TAU, y = yb(th), c = Math.sqrt(1 - y * y); return new THREE.Vector3(c * Math.sin(th), y, c * Math.cos(th));
+  };
+  for (let i = 0; i < N; i++) {
+    const p = P(i), t = P(i + 1).sub(P(i - 1)).normalize(), b = new THREE.Vector3().crossVectors(p, t).normalize();
+    for (let j = 0; j < M; j++) {
+      const a = j / M * TAU, cu = Math.cos(a), su = Math.sin(a);
+      const u = Math.sign(cu) * Math.pow(Math.abs(cu), .6) * W, v = Math.sign(su) * Math.pow(Math.abs(su), .6) * H;   // flat, round-edged ribbon
+      pos.push(p.x * (1.004 + v) + b.x * u, p.y * (1.004 + v) + b.y * u, p.z * (1.004 + v) + b.z * u);
+    }
+  }
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+    const a = i * M + j, b = i * M + (j + 1) % M, c = (i + 1) % N * M + j, d = (i + 1) % N * M + (j + 1) % M;
+    idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  skull.add(mesh(g, black));
 }
-skull.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 540, .056, 14, true), black));
+// a small open smile that pops up on the face when booped
+const smile = mesh(new THREE.CircleGeometry(.1, 28, Math.PI, Math.PI), new THREE.MeshBasicMaterial({ color: 0x7c1622 }));
+smile.position.set(0, -.5, Math.sqrt(1 - .25)).multiplyScalar(1.004); smile.rotation.x = Math.PI / 6; smile.visible = false; skull.add(smile);
 body.add(head);
 
 // torso: chest + round belly + hip stubs + sloping shoulders + a stub of a neck, all melted together
@@ -287,39 +306,43 @@ const UP = .05, HIP = .31, HIPY = .62 + UP, SHX = .52, SHY = 1.1 + UP;
 const torsoSdf = (x, y, z) => {
   y -= UP;
   const ax = Math.abs(x);
-  let d = sdEll(x, y, z, 0, .82, .03, .58, .34, .46);
-  d = smin(d, sdEll(x, y, z, 0, 1.05, 0, .47, .34, .4), .16);
-  d = smin(d, sdCap(ax, y, z, HIP, .62, 0, HIP, .5, 0, .272), .1);
-  d = smin(d, sdCap(ax, y, z, .42, 1.12, 0, SHX, 1.1, 0, .135), .12);
-  return smin(d, sdCap(x, y, z, 0, 1.2, 0, 0, 1.45, 0, .22), .1);
+  let d = sdEll(x, y, z, 0, .8, .05, .57, .33, .42);                                   // belly
+  d = smin(d, sdEll(x, y, z, 0, 1.06, -.02, .46, .34, .31), .16);                      // chest
+  d = smin(d, sdEll(ax, y, z, .15, .7, -.19, .34, .27, .27), .16);                       // butt
+  d = smin(d, sdCap(ax, y, z / 1.2, HIP, .62, 0, HIP, .5, 0, .272), .1);               // hip stubs
+  d = smin(d, sdCap(ax, y, z, .42, 1.12, -.02, SHX, 1.1, -.02, .135), .12);            // shoulders
+  return smin(d, sdCap(x, y, z, 0, 1.2, 0, 0, 1.45, 0, .22), .1);                      // neck
 };
-body.add(mesh(sdfGeo(torsoSdf, [-.8, .2, -.6], [.8, 1.9, .62], .02), white));
+body.add(mesh(sdfGeo(torsoSdf, [-.8, .2, -.66], [.8, 1.9, .62], .02), white));
 
 // arms: thick tubes bowing out from the shoulders, ending in big mitten fists (thumb + knuckles) by the hips
 function arm(s) {
-  const p = new THREE.Group(); p.position.set(s * SHX, SHY, 0);
+  const p = new THREE.Group(); p.position.set(s * SHX, SHY, -.02);
   const f = (x, y, z) => {
     x *= s;
     let d = sdCap(x, y, z, 0, 0, 0, .09, -.17, .01, .16, .155);
     d = smin(d, sdCap(x, y, z, .09, -.17, .01, .07, -.36, .1, .155, .16), .06);
-    d = smin(d, sdEll(x, y, z, .04, -.46, .17, .225, .205, .25), .08);
-    d = smin(d, sdCap(x, y, z, -.05, -.3, .24, -.15, -.4, .31, .072, .066), .03);       // thumb
-    for (let i = 0; i < 3; i++) d = smin(d, sdEll(x, y, z, -.04 + i * .085, -.615, .24 - i * .03, .036, .05, .05), .025);   // knuckles
+    d = smin(d, sdEll(x, y, z, .04, -.47, .19, .235, .225, .265), .08);                  // fist
+    let th = sdCap(x, y, z, -.02, -.31, .2, -.1, -.325, .37, .08, .074);                   // thumb lying over the top, tip curling down
+    th = smin(th, sdCap(x, y, z, -.1, -.325, .37, -.125, -.43, .385, .074, .066), .03);
+    d = smin(d, th, .028);
+    for (let i = 0; i < 3; i++) d = smin(d, sdEll(x, y, z, -.04 + i * .09, -.645, .27 - i * .03, .038, .05, .055), .025);   // knuckles
     return d;
   };
-  p.add(mesh(sdfGeo(f, [-.34, -.8, -.3], [.36, .22, .56], .016), white));
+  p.add(mesh(sdfGeo(f, [-.36, -.84, -.3], [.38, .24, .6], .016), white));
   body.add(p); return p;
 }
 // legs: short thick stumps with flat, round-edged soles
 function leg(s) {
   const p = new THREE.Group(); p.position.set(s * HIP, HIPY, 0);
   const f = (x, y, z) => {
-    const d = smin(sdCap(x, y, z, 0, .02, 0, 0, -.17, 0, .235, .287), sdCap(x, y, z, 0, -.17, 0, 0, -.44, 0, .287, .283), .03);   // top tucks inside the hips
-    const qx = Math.hypot(x, (z - .015) / 1.08) - .297 + .1, qy = Math.abs(y + .57) - .15 + .1;
+    const zz = z / 1.2;                                                                  // stumps are deeper than they are wide
+    const d = smin(sdCap(x, y, zz, 0, .02, 0, 0, -.17, 0, .235, .287), sdCap(x, y, zz, 0, -.17, 0, 0, -.42, 0, .287, .28), .03);   // top tucks inside the hips
+    const qx = Math.hypot(x / 1.05, (z - .07) / 1.4) - .31 + .1, qy = Math.abs(y + .59) - .13 + .1;   // flared foot, toes forward, flat sole
     const foot = Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - .1;
-    return smin(d, foot, .16);
+    return smin(d, foot, .22);
   };
-  p.add(mesh(sdfGeo(f, [-.4, -.8, -.42], [.4, .36, .46], .02), white));
+  p.add(mesh(sdfGeo(f, [-.42, -.8, -.5], [.42, .36, .7], .02), white));
   body.add(p); return p;
 }
 const arms = [arm(1), arm(-1)], legs = [leg(1), leg(-1)];
@@ -381,7 +404,7 @@ addEventListener('deviceorientation', onOri);
 /* ---------- input: touch / mouse ---------- */
 const cv = renderer.domElement;
 const ptrs = new Map();
-let yaw = 0.3, pitch = 0.18, vyaw = 0, vpitch = 0, dragging = false, moved = 0, downAt = 0, lastMove = 0, idle = 0;
+let yaw = 0.55, pitch = 0.18, vyaw = 0, vpitch = 0, dragging = false, moved = 0, downAt = 0, lastMove = 0, idle = 0;
 let zoom = 1, pinch0 = 0, zoom0 = 1, mouse = { x: 0, y: 0 }, boop = 0, roll = 0;
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId);
@@ -561,6 +584,7 @@ function frame(now) {
     const a = Math.sin((1 - boop) * Math.PI * 3) * boop * .14;
     body.scale.set(1 + a, 1 - a, 1 + a);
   } else body.scale.set(1, 1, 1);
+  smile.visible = boop > 0 || Math.abs(vyaw) > .5;   // grins while it is booped / spun
 
   // camera
   roll += ((simFall ? Math.PI : 0) - roll) * Math.min(1, dt * 2.5);

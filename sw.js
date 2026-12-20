@@ -1,5 +1,5 @@
 // Offline cache for Lumo. Bump VERSION whenever you change any file.
-const VERSION = 'lumo-v2';
+const VERSION = 'lumo-v3';
 const SHELL = [
   './',
   './index.html',
