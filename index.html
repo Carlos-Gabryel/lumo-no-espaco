@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lumo no espaço</title>
+<meta name="claude:search" content="Página 3D interativa com um boneco de vinil branco de cúpula verde brilhante flutuando no espaço entre estrelas e planetas. Incline o celular para guiá-lo, arraste para girá-lo em 3D e toque para ele dar um pulinho. Vire o aparelho de cabeça para baixo e ele despenca em queda livre, com as estrelas passando cada vez mais rápido. Lembra um designer toy em cena de ficção científica.">
+<meta name="theme-color" content="#03050d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lumo">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--lime:#b4e320;--ink:#eef3ff;--deep:#03050d}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--deep);color:var(--ink);overflow:hidden;font:16px/1.5 Sora,system-ui,sans-serif;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+canvas{display:block;position:fixed;inset:0;width:100%;height:100%}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.9) 100%);opacity:.35}
+#hud{position:fixed;left:0;right:0;bottom:0;padding:14px max(16px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;pointer-events:none;transition:transform .6s cubic-bezier(.5,0,.2,1)}
+#hud.flip{transform:rotate(180deg)}
+#status{display:flex;flex-direction:column;gap:2px;padding:10px 14px;border-radius:14px;background:rgba(6,10,24,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(180,227,32,.25)}
+#state{font-weight:800;font-size:17px;letter-spacing:.01em}
+#state.fall{color:var(--lime)}
+#hint{font-size:13px;opacity:.75}
+button{font:600 15px Sora,system-ui,sans-serif;color:var(--deep);background:var(--lime);border:0;border-radius:999px;padding:0 20px;min-height:44px;cursor:pointer;pointer-events:auto;box-shadow:0 6px 24px rgba(180,227,32,.3)}
+button.ghost{background:rgba(255,255,255,.1);color:var(--ink);box-shadow:none;border:1px solid rgba(255,255,255,.25)}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;text-align:center;gap:14px;padding:24px 24px calc(40px + env(safe-area-inset-bottom));background:linear-gradient(to top,rgba(3,5,13,.95) 0%,rgba(3,5,13,.6) 35%,transparent 60%);transition:opacity .6s}
+#start.hide{opacity:0;pointer-events:none}
+#start h1{margin:0;font-size:clamp(36px,9vw,52px);line-height:1.05;font-weight:800}
+#start h1 span{color:var(--lime)}
+#start p{margin:0;max-width:34ch;font-size:16px;opacity:.85}
+#start button{min-height:52px;padding:0 34px;font-size:17px}
+#start #install{min-height:44px;font-size:15px}
+#ios{font-size:14px!important;opacity:.7!important}
+[hidden]{display:none!important}
+#note{position:fixed;top:calc(14px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);max-width:min(92vw,420px);font-size:13px;padding:8px 14px;border-radius:12px;background:rgba(6,10,24,.7);border:1px solid rgba(255,255,255,.15);opacity:0;transition:opacity .5s;pointer-events:none;text-align:center}
+#note.show{opacity:1}
+#load{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:14px;opacity:.7}
+</style>
+</head>
+<body>
+<div id="load">Preparando a nave…</div>
+<div id="vig"></div>
+<div id="note"></div>
+<div id="hud">
+  <div id="status"><span id="state">Flutuando</span><span id="hint">Arraste para girar · toque para um pulinho</span></div>
+  <button id="sim" class="ghost" type="button">Simular queda</button>
+</div>
+<div id="start">
+  <h1>Lumo no <span>espaço</span></h1>
+  <p>Incline o celular para guiá-lo. Arraste para girar, toque para um pulinho. Vire o celular de cabeça pra baixo… e segure firme.</p>
+  <button id="go" type="button">Decolar</button>
+  <button id="install" class="ghost" type="button" hidden>Instalar no celular</button>
+  <p id="ios" hidden>Para instalar: toque em <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+{
+const $ = id => document.getElementById(id);
+const D2R = Math.PI / 180, TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- renderer / scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1;
+document.body.prepend(renderer.domElement);
+$('load').remove();
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.85;
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 500);
+
+/* nebula backdrop */
+function nebula() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 1024;
+  const g = c.getContext('2d');
+  g.fillStyle = '#03050d'; g.fillRect(0, 0, 512, 1024);
+  const blob = (x, y, r, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 512, 1024); };
+  blob(110, 230, 430, 'rgba(20,70,150,.55)');
+  blob(430, 720, 470, 'rgba(8,110,120,.42)');
+  blob(280, 450, 240, 'rgba(160,225,40,.10)');
+  blob(40, 930, 320, 'rgba(70,40,130,.28)');
+  for (let i = 0; i < 1100; i++) {
+    g.fillStyle = `rgba(255,255,255,${Math.random() * .45})`;
+    const s = Math.random() < .93 ? 1 : 2;
+    g.fillRect(Math.random() * 512, Math.random() * 1024, s, s);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+scene.background = nebula();
+
+/* lights */
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 6, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0xd8ff90, 1.6); rim.position.set(-6, 3, -5); scene.add(rim);
+const fill = new THREE.DirectionalLight(0x3a7bff, 1.1); fill.position.set(0, -6, 3); scene.add(fill);
+scene.add(new THREE.AmbientLight(0x223355, .6));
+
+/* ---------- the figure (proportions measured from the reference photo; head radius = 1) ---------- */
+const white = new THREE.MeshPhysicalMaterial({ color: 0xf6f6f4, roughness: .24, clearcoat: .9, clearcoatRoughness: .08 });
+const black = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: .15, clearcoat: 1, clearcoatRoughness: .03 });
+
+// glossy lime glass with the soft plaid reflections seen on the toy's dome
+function limeTex() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 512, 0, 0);
+  gr.addColorStop(0, '#6fa800'); gr.addColorStop(.18, '#9fd60c'); gr.addColorStop(.55, '#c4ec22'); gr.addColorStop(1, '#e6fb86');
+  g.fillStyle = gr; g.fillRect(0, 0, 1024, 512);
+  g.globalCompositeOperation = 'lighter';
+  for (let x = 0; x < 1024; x += 170) { g.fillStyle = 'rgba(255,255,200,.08)'; g.fillRect(x, 0, 85, 512); }
+  for (let y = 0; y < 512; y += 120) { g.fillStyle = 'rgba(255,255,200,.08)'; g.fillRect(0, y, 1024, 60); }
+  g.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+const lime = limeTex();
+const green = new THREE.MeshPhysicalMaterial({ map: lime, emissiveMap: lime, emissive: 0xffffff, emissiveIntensity: .18, roughness: .06, clearcoat: 1, clearcoatRoughness: .02 });
+
+// the S-shaped seam between dome and face: height on the unit sphere by angle around the head (0 = facing front, + = figure's left)
+const seam = [[-180, -.5], [-150, -.12], [-120, .4], [-90, .6], [-60, .44], [-30, .1], [0, -.3], [30, -.48], [60, -.54], [90, -.5], [120, -.52], [150, -.55]];
+function yb(th) {
+  let d = th / D2R; d = ((d + 180) % 360 + 360) % 360 - 180;
+  const n = seam.length, f = (d + 180) / 30, i = Math.floor(f) % n, u = f - Math.floor(f);
+  const p = k => seam[(k + n) % n][1];
+  const p0 = p(i - 1), p1 = p(i), p2 = p(i + 1), p3 = p(i + 2);
+  return .5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+}
+function domeGeo(R, cols = 160, rows = 56) {
+  const pos = [], nor = [], uv = [], idx = [];
+  for (let i = 0; i <= cols; i++) {
+    const th = i / cols * TAU, f0 = Math.asin(clamp(yb(th), -.99, .99));
+    for (let j = 0; j <= rows; j++) {
+      const v = j / rows, f = lerp(f0, Math.PI / 2, 1 - (1 - v) * (1 - v));
+      const x = Math.cos(f) * Math.sin(th), y = Math.sin(f), z = Math.cos(f) * Math.cos(th);
+      pos.push(x * R, y * R, z * R); nor.push(x, y, z); uv.push(i / cols, v);
+    }
+  }
+  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+    const a = i * (rows + 1) + j, b = a + rows + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); return g;
+}
+
+const sphere = (r, w = 48, h = 32) => new THREE.SphereGeometry(r, w, h);
+const mesh = (g, m) => new THREE.Mesh(g, m);
+
+const bot = new THREE.Group();      // motion: float / tumble
+const spin = new THREE.Group();     // user drag rotation
+const body = new THREE.Group();     // the figure, centred
+bot.add(spin); spin.add(body); scene.add(bot);
+body.position.y = -1.95;
+
+// head: white shell, raised lime dome, thick glossy black seam
+const head = new THREE.Group();
+head.position.y = 2.7; head.rotation.z = .06; head.scale.setScalar(1.1);
+head.add(mesh(sphere(1, 96, 64), white));
+head.add(mesh(domeGeo(1.022), green));
+const pts = [];
+for (let i = 0; i < 240; i++) {
+  const th = i / 240 * TAU, y = yb(th), c = Math.sqrt(1 - y * y), r = 1.01;
+  pts.push(new THREE.Vector3(r * c * Math.sin(th), r * y, r * c * Math.cos(th)));
+}
+head.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 480, .062, 16, true), black));
+body.add(head);
+
+// one-piece vinyl torso: narrow neck, sloping shoulders, round belly
+const prof = new THREE.SplineCurve([
+  [0, .58], [.22, .6], [.38, .66], [.48, .76], [.53, .9], [.54, 1.05], [.51, 1.22], [.46, 1.38], [.39, 1.5], [.28, 1.6], [.2, 1.68], [.17, 1.78], [.16, 1.95], [0, 1.95]
+].map(([x, y]) => new THREE.Vector2(x, y)));
+const torso = mesh(new THREE.LatheGeometry(prof.getPoints(60), 64), white);
+torso.scale.z = .8; body.add(torso);
+
+// arms: thick tubes from the shoulders down to big mitten fists by the hips
+function arm(s) {
+  const p = new THREE.Group(); p.position.set(s * .36, 1.47, 0);
+  const path = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(s * .14, -.18, .01), new THREE.Vector3(s * .22, -.36, .04), new THREE.Vector3(s * .24, -.48, .06)]);
+  p.add(mesh(new THREE.TubeGeometry(path, 24, .135, 20, false), white));
+  const sh = mesh(sphere(.135), white); p.add(sh);
+  const fist = mesh(sphere(.22), white); fist.scale.set(.95, 1.05, 1.15); fist.position.set(s * .24, -.6, .06); p.add(fist);
+  const thumb = mesh(sphere(.085), white); thumb.scale.set(1, 1.3, 1); thumb.position.set(s * .15, -.5, .2); p.add(thumb);
+  body.add(p); return p;
+}
+// stubby legs with rounded feet
+function leg(s) {
+  const p = new THREE.Group(); p.position.set(s * .27, .7, 0);
+  const l = mesh(new THREE.CapsuleGeometry(.215, .3, 10, 24), white); l.position.y = -.33; p.add(l);
+  const foot = mesh(sphere(.22), white); foot.scale.set(1.02, .75, 1.2); foot.position.set(0, -.55, .05); p.add(foot);
+  body.add(p); return p;
+}
+const arms = [arm(1), arm(-1)], legs = [leg(1), leg(-1)];
+
+/* ---------- planets ---------- */
+function bandTex(cols) {
+  const c = document.createElement('canvas'); c.width = 8; c.height = 256;
+  const g = c.getContext('2d');
+  for (let y = 0; y < 256; y++) { g.fillStyle = cols[Math.floor((Math.sin(y * .09) * .5 + .5 + Math.sin(y * .31) * .15) * (cols.length - 1) + .5) % cols.length]; g.fillRect(0, y, 8, 1); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const planet = new THREE.Group();
+const pm = mesh(sphere(7, 64, 48), new THREE.MeshStandardMaterial({ map: bandTex(['#e98a4f', '#f3c38a', '#c9603a', '#f6dcb4']), roughness: .9 }));
+const ring = mesh(new THREE.RingGeometry(9, 14, 96), new THREE.MeshBasicMaterial({ color: 0xf3d2a2, transparent: true, opacity: .35, side: THREE.DoubleSide }));
+ring.rotation.x = 1.25; ring.rotation.y = .35;
+planet.add(pm, ring); planet.position.set(-16, 12, -70); scene.add(planet);
+const moon = mesh(sphere(2.4, 40, 30), new THREE.MeshStandardMaterial({ color: 0x8fa6c8, roughness: 1 }));
+moon.position.set(17, -14, -52); scene.add(moon);
+const bodies = [planet, moon];
+
+/* ---------- star field ---------- */
+const N = 1500, BX = 70, BY = 70, ZN = -150, ZF = 8;
+const sp = new Float32Array(N * 3), sc = new Float32Array(N * 3);
+const lp = new Float32Array(N * 6), lc = new Float32Array(N * 6);
+const tints = [[1, 1, 1], [.75, .85, 1], [1, .92, .8], [.85, 1, .6]];
+for (let i = 0; i < N; i++) {
+  sp[i * 3] = (Math.random() * 2 - 1) * BX; sp[i * 3 + 1] = (Math.random() * 2 - 1) * BY; sp[i * 3 + 2] = lerp(ZN, ZF, Math.random());
+  const t = tints[Math.random() * tints.length | 0], b = .4 + Math.random() * .6;
+  for (let k = 0; k < 3; k++) { sc[i * 3 + k] = t[k] * b; lc[i * 6 + k] = t[k] * b; lc[i * 6 + 3 + k] = 0; }
+}
+const dot = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.3, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+pGeo.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+const stars = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: .45, map: dot, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+const lGeo = new THREE.BufferGeometry();
+lGeo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+lGeo.setAttribute('color', new THREE.BufferAttribute(lc, 3));
+const lineMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+const trails = new THREE.LineSegments(lGeo, lineMat);
+stars.frustumCulled = trails.frustumCulled = false;
+scene.add(stars, trails);
+
+/* ---------- input: sensor ---------- */
+let sensorOn = false, sensorFall = false, simFall = false, started = false;
+const raw = { x: 0, y: .7 }, sm = { x: 0, y: .7 };
+let restY = null;
+function onOri(e) {
+  if (e.beta == null || e.gamma == null) return;
+  if (!sensorOn) { sensorOn = true; updateHint(); }
+  const b = e.beta * D2R, g = e.gamma * D2R;
+  const ux = -Math.cos(b) * Math.sin(g), uy = Math.sin(b);             // world "up" in device coords
+  const a = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * D2R;
+  raw.x = ux * Math.cos(a) - uy * Math.sin(a);                          // ...rotated into screen coords
+  raw.y = ux * Math.sin(a) + uy * Math.cos(a);
+}
+addEventListener('deviceorientation', onOri);
+
+/* ---------- input: touch / mouse ---------- */
+const cv = renderer.domElement;
+const ptrs = new Map();
+let yaw = -0.2, pitch = 0.18, vyaw = 0, vpitch = 0, dragging = false, moved = 0, downAt = 0, lastMove = 0, idle = 0;
+let zoom = 1, pinch0 = 0, zoom0 = 1, mouse = { x: 0, y: 0 }, boop = 0, roll = 0;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) { dragging = true; moved = 0; downAt = performance.now(); lastMove = downAt; vyaw = vpitch = 0; }
+  if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; pinch0 = Math.hypot(p.x - q.x, p.y - q.y); zoom0 = zoom; }
+});
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse') { mouse.x = e.clientX / innerWidth * 2 - 1; mouse.y = e.clientY / innerHeight * 2 - 1; }
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    zoom = clamp(zoom0 * pinch0 / Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), .6, 1.8);
+    moved += 99; return;
+  }
+  if (!dragging) return;
+  const now = performance.now(), dt = Math.max(8, now - lastMove) / 1000; lastMove = now;
+  const flip = Math.cos(roll) < 0 ? -1 : 1;
+  yaw += dx * .009 * flip; pitch = clamp(pitch + dy * .006 * flip, -1, 1);
+  vyaw = dx * .009 * flip / dt; vpitch = dy * .006 * flip / dt;
+  moved += Math.abs(dx) + Math.abs(dy); idle = 0;
+});
+const up = e => {
+  ptrs.delete(e.pointerId);
+  if (ptrs.size === 0) {
+    if (dragging && moved < 10 && performance.now() - downAt < 350) doBoop();
+    if (performance.now() - lastMove > 80) vyaw = vpitch = 0;
+    dragging = false;
+  }
+};
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { zoom = clamp(zoom * (1 + e.deltaY * .001), .6, 1.8); }, { passive: true });
+function doBoop() { boop = 1; vyaw += 9; idle = 0; try { navigator.vibrate && navigator.vibrate(12); } catch (_) {} }
+
+$('sim').addEventListener('click', () => { simFall = !simFall; updateHint(); });
+addEventListener('keydown', e => { if (e.code === 'Space' && started) { e.preventDefault(); simFall = !simFall; updateHint(); } });
+
+async function start() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission();
+    }
+  } catch (_) {}
+  try {
+    const el = document.documentElement;
+    if (!standalone && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+  } catch (_) {}
+  try { await screen.orientation?.lock?.('portrait-primary'); } catch (_) {}
+  launch();
+  setTimeout(() => { if (!sensorOn) note('Sem acelerômetro aqui — use “Simular queda” (ou a barra de espaço).'); }, 1600);
+}
+function launch() { started = true; $('start').classList.add('hide'); hot(); }
+$('go').addEventListener('click', start);
+
+/* ---------- install as an app ---------- */
+const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+let deferred = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; if (!standalone) $('install').hidden = false; });
+$('install').addEventListener('click', async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice.catch(() => {}); deferred = null; $('install').hidden = true; });
+if (!standalone && /iphone|ipad|ipod/i.test(navigator.userAgent)) $('ios').hidden = false;
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+let noteT;
+function note(msg) { const n = $('note'); n.textContent = msg; n.classList.add('show'); clearTimeout(noteT); noteT = setTimeout(() => n.classList.remove('show'), 5000); }
+
+function updateHint() {
+  $('sim').textContent = simFall ? 'Voltar a flutuar' : 'Simular queda';
+}
+
+/* ---------- layout ---------- */
+let baseDist = 8;
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h;
+  const t = Math.tan(22.5 * D2R);
+  baseDist = Math.max(5.6 / (2 * t), 3.4 / (2 * t * camera.aspect));
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- loop ---------- */
+let last = performance.now(), t = 0, fall = 0, speed = 0, tumble = 0, tumbleRate = 0, tx = 0, ty = 0, hudT = 0, fov = 45;
+const vel = new THREE.Vector3();
+const hud = $('hud'), stateEl = $('state'), hintEl = $('hint'), vig = $('vig');
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now; t += dt; idle += dt;
+
+  // sensor smoothing + upside-down detection (with hysteresis)
+  const k = Math.min(1, dt * 8);
+  sm.x += (raw.x - sm.x) * k; sm.y += (raw.y - sm.y) * k;
+  if (sensorOn) {
+    sensorFall = sm.y < (sensorFall ? -0.15 : -0.45);
+    if (restY === null) restY = sm.y;
+    if (!sensorFall && sm.y > 0) restY += (sm.y - restY) * dt * .12;
+  }
+  const wantFall = sensorFall || simFall;
+
+  // tilt → lean / drift
+  const ttx = sensorOn ? clamp(-sm.x * 1.6, -1, 1) : mouse.x * .5;
+  const tty = sensorOn && restY !== null ? clamp((sm.y - restY) * 2.2, -1, 1) : mouse.y * .3;
+  tx += (ttx - tx) * Math.min(1, dt * 4); ty += (tty - ty) * Math.min(1, dt * 4);
+
+  // fall dynamics
+  fall += ((wantFall ? 1 : 0) - fall) * Math.min(1, dt * (wantFall ? 2.6 : 1.6));
+  if (wantFall) speed = Math.min(140, speed + (3 + speed * .5) * dt);
+  else speed += (0 - speed) * Math.min(1, dt * 1.5);
+  const sn = speed / 140, fl = 1 - fall;
+
+  // star motion: gentle forward cruise; in a fall the world rushes past toward screen-bottom
+  vel.set(-tx * 3 * fl + .3 * fl, -speed - ty * 2 * fl, 3 * fl + 1.2);
+  const trail = .02 + sn * .03;
+  for (let i = 0; i < N; i++) {
+    const j = i * 3;
+    let x = sp[j] + vel.x * dt, y = sp[j + 1] + vel.y * dt, z = sp[j + 2] + vel.z * dt;
+    if (y < -BY) y += 2 * BY; else if (y > BY) y -= 2 * BY;
+    if (x < -BX) x += 2 * BX; else if (x > BX) x -= 2 * BX;
+    if (z > ZF) { z = ZN; x = (Math.random() * 2 - 1) * BX; y = (Math.random() * 2 - 1) * BY; }
+    sp[j] = x; sp[j + 1] = y; sp[j + 2] = z;
+    const q = i * 6;
+    lp[q] = x; lp[q + 1] = y; lp[q + 2] = z;
+    lp[q + 3] = x - vel.x * trail; lp[q + 4] = y - vel.y * trail; lp[q + 5] = z - vel.z * trail * 4;
+  }
+  pGeo.attributes.position.needsUpdate = true; lGeo.attributes.position.needsUpdate = true;
+  lineMat.opacity = clamp(.25 + sn * 1.5, .25, 1);
+
+  for (const b of bodies) {
+    b.position.x += vel.x * dt * .05;
+    b.position.y += (vel.y * .22 - ty * .1 * fl) * dt;
+    if (b.position.y < -80) { b.position.y = 80; b.position.x = (Math.random() * 2 - 1) * 25; }
+  }
+  planet.rotation.y += dt * .04;
+
+  // tumble when falling, settle back to upright when not
+  tumbleRate += ((wantFall ? 1.4 + speed * .035 : 0) - tumbleRate) * Math.min(1, dt * 1.5);
+  tumble += tumbleRate * dt;
+  if (!wantFall) tumble += (Math.round(tumble / TAU) * TAU - tumble) * Math.min(1, dt * 1.8);
+
+  // floating / falling body motion
+  bot.position.x += (tx * 1.1 * fl - bot.position.x) * Math.min(1, dt * 2);
+  bot.position.y = Math.sin(t * .9) * .18 * fl - ty * .3 * fl + Math.sin(t * 23) * .03 * sn;
+  bot.rotation.set(
+    ty * .35 * fl + fall * Math.sin(t * 2.3) * .35,
+    tumble,
+    -tx * .45 * fl + fall * Math.sin(t * 1.7) * .3 + Math.sin(t * .7) * .05 * fl
+  );
+
+  // user rotation with inertia; idle drift after a while
+  if (!dragging) {
+    yaw += vyaw * dt; pitch += vpitch * dt;
+    vyaw *= Math.exp(-dt * 2.2); vpitch *= Math.exp(-dt * 4);
+    pitch += (0.18 - pitch) * Math.min(1, dt * .8);
+    if (idle > 4) yaw += dt * .18 * fl;
+  }
+  spin.rotation.set(pitch, yaw, 0);
+
+  // pose: idle sway ↔ panicked flailing
+  const ff = 9 + speed * .09;
+  arms.forEach((a, i) => {
+    const s = i ? -1 : 1;
+    a.rotation.z = s * lerp(Math.sin(t * 1.3 + i) * .04, 2.4 + Math.sin(t * ff + i * 2) * .45, fall);
+    a.rotation.x = lerp(Math.sin(t * 1.1 + i) * .08, Math.sin(t * ff * .9 + i * 3) * .7, fall);
+  });
+  legs.forEach((l, i) => {
+    const s = i ? -1 : 1;
+    l.rotation.x = lerp(Math.sin(t * 1.2 + i * 3) * .06, Math.sin(t * ff * .75 + i * Math.PI) * .8, fall);
+    l.rotation.z = s * fall * .28;
+  });
+  head.rotation.x = fall * Math.sin(t * ff * .5) * .15;
+  head.rotation.z = .06 + fall * Math.sin(t * ff * .4) * .12;
+
+  // tap "boop": squash and stretch
+  if (boop > 0) {
+    boop = Math.max(0, boop - dt * 1.6);
+    const a = Math.sin((1 - boop) * Math.PI * 3) * boop * .14;
+    body.scale.set(1 + a, 1 - a, 1 + a);
+  } else body.scale.set(1, 1, 1);
+
+  // camera
+  roll += ((simFall ? Math.PI : 0) - roll) * Math.min(1, dt * 2.5);
+  const shake = calm ? 0 : fall * sn * .12;
+  camera.position.set(-tx * .6 * fl + (Math.random() - .5) * shake, ty * .4 * fl + (Math.random() - .5) * shake, baseDist * zoom * (1 + sn * .12));
+  camera.lookAt(0, 0, 0);
+  camera.rotateZ(roll);
+  const tf = 45 + sn * (calm ? 8 : 26);
+  if (Math.abs(tf - fov) > .01) { fov = tf; camera.fov = fov; camera.updateProjectionMatrix(); }
+
+  vig.style.opacity = (.35 + sn * .6).toFixed(3);
+
+  // HUD (10 Hz)
+  hudT += dt;
+  if (hudT > .1) {
+    hudT = 0;
+    hud.classList.toggle('flip', sensorFall);
+    if (fall > .5 || speed > 3) {
+      stateEl.textContent = wantFall ? `Caindo · ${Math.round(speed * 42).toLocaleString('pt-BR')} km/h` : 'Freando…';
+      stateEl.classList.add('fall');
+      hintEl.textContent = wantFall ? (sensorFall ? 'Desvire o celular para salvar o Lumo' : 'Aperte “Voltar a flutuar”') : 'Ufa.';
+    } else {
+      stateEl.textContent = 'Flutuando'; stateEl.classList.remove('fall');
+      hintEl.textContent = sensorOn ? 'Incline para guiar · vire de cabeça pra baixo' : 'Arraste para girar · toque para um pulinho';
+    }
+  }
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+/* keep "already launched" across page reloads from a republish */
+function hot() { window.claude?.hot?.snapshot?.(() => ({ started })); }
+const boot = d => { if (d && d.started) launch(); requestAnimationFrame(frame); };
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
