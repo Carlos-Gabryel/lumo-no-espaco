@@ -86,7 +86,7 @@ $('load').remove();
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.85;
+scene.environmentIntensity = 0.5;
 
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 500);
 
@@ -110,58 +110,151 @@ function nebula() {
 scene.background = nebula();
 
 /* lights */
-const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(4, 6, 6); scene.add(key);
-const rim = new THREE.DirectionalLight(0xd8ff90, 1.6); rim.position.set(-6, 3, -5); scene.add(rim);
-const fill = new THREE.DirectionalLight(0x3a7bff, 1.1); fill.position.set(0, -6, 3); scene.add(fill);
-scene.add(new THREE.AmbientLight(0x223355, .6));
+const key = new THREE.DirectionalLight(0xffffff, .95); key.position.set(4, 6, 5.5); scene.add(key);
+const rim = new THREE.DirectionalLight(0xe8ffc0, .9); rim.position.set(-6, 3, -5); scene.add(rim);
+const fill = new THREE.DirectionalLight(0xdde6ff, .45); fill.position.set(-2, -5, 4); scene.add(fill);
+scene.add(new THREE.AmbientLight(0x8090b0, .12));
 
-/* ---------- the figure (proportions measured from the reference photo; head radius = 1) ---------- */
-const white = new THREE.MeshPhysicalMaterial({ color: 0xf6f6f4, roughness: .24, clearcoat: .9, clearcoatRoughness: .08 });
-const black = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: .15, clearcoat: 1, clearcoatRoughness: .03 });
+/* ---------- the figure (measured from the reference photo; head half-width = 1, floor at y = 0) ---------- */
+const white = new THREE.MeshPhysicalMaterial({ color: 0xe9e9e7, roughness: .34, clearcoat: .8, clearcoatRoughness: .1 });
+const black = new THREE.MeshPhysicalMaterial({ color: 0x060606, roughness: .2, clearcoat: 1, clearcoatRoughness: .04 });
 
-// glossy lime glass with the soft plaid reflections seen on the toy's dome
+// lime dome paint: light yellow-green centre, saturated rim, soft tartan "window" reflections and a hot spot.
+// It is projected onto the dome from the upper front (see domeGeo), so the panes curve with the sphere.
 function limeTex() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
-  const gr = g.createLinearGradient(0, 512, 0, 0);
-  gr.addColorStop(0, '#6fa800'); gr.addColorStop(.18, '#9fd60c'); gr.addColorStop(.55, '#c4ec22'); gr.addColorStop(1, '#e6fb86');
-  g.fillStyle = gr; g.fillRect(0, 0, 1024, 512);
-  g.globalCompositeOperation = 'lighter';
-  for (let x = 0; x < 1024; x += 170) { g.fillStyle = 'rgba(255,255,200,.08)'; g.fillRect(x, 0, 85, 512); }
-  for (let y = 0; y < 512; y += 120) { g.fillStyle = 'rgba(255,255,200,.08)'; g.fillRect(0, y, 1024, 60); }
-  g.globalCompositeOperation = 'source-over';
+  const gr = g.createRadialGradient(S * .54, S * .46, 0, S * .5, S * .5, S * .62);
+  gr.addColorStop(0, '#dcf47c'); gr.addColorStop(.22, '#cdee4a'); gr.addColorStop(.5, '#c2ea26'); gr.addColorStop(.78, '#aede0c'); gr.addColorStop(1, '#96cc00');
+  g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  g.save(); g.translate(S / 2, S / 2); g.rotate(-.42); g.translate(-S, -S);
+  const band = (x, w, a, col, vert) => {           // soft-edged stripe across the whole (rotated) canvas
+    const l = vert ? g.createLinearGradient(x, 0, x + w, 0) : g.createLinearGradient(0, x, 0, x + w);
+    l.addColorStop(0, `rgba(${col},0)`); l.addColorStop(.06, `rgba(${col},${a})`); l.addColorStop(.94, `rgba(${col},${a})`); l.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = l; vert ? g.fillRect(x, 0, w, S * 2) : g.fillRect(0, x, S * 2, w);
+  };
+  const al = [.26, .1, .3, .16, .22, .1, .28, .14, .2, .26, .12, .24];
+  for (let i = 0; i < 12; i++) {
+    band(i * 190 - 30, 120, al[i], '255,255,215', true);
+    band(i * 176 + 40, 104, al[(i + 5) % 12], '255,255,215', false);
+    band(i * 190 + 96, 80, al[(i + 3) % 12] * .5, '110,170,0', true);
+    band(i * 176 + 150, 60, al[(i + 7) % 12] * .5, '110,170,0', false);
+  }
+  g.restore();
+  const hot = (x, y, r, a) => { const h = g.createRadialGradient(x, y, 0, x, y, r); h.addColorStop(0, `rgba(255,255,255,${a})`); h.addColorStop(.35, `rgba(255,255,240,${a * .45})`); h.addColorStop(1, 'rgba(255,255,230,0)'); g.fillStyle = h; g.fillRect(0, 0, S, S); };
+  hot(S * .6, S * .42, S * .2, .8); hot(S * .5, S * .34, S * .3, .3);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const lime = limeTex();
-const green = new THREE.MeshPhysicalMaterial({ map: lime, emissiveMap: lime, emissive: 0xffffff, emissiveIntensity: .18, roughness: .06, clearcoat: 1, clearcoatRoughness: .02 });
-
-// the S-shaped seam between dome and face: height on the unit sphere by angle around the head (0 = facing front, + = figure's left)
-const seam = [[-180, -.5], [-150, -.12], [-120, .4], [-90, .6], [-60, .44], [-30, .1], [0, -.3], [30, -.48], [60, -.54], [90, -.5], [120, -.52], [150, -.55]];
-function yb(th) {
-  let d = th / D2R; d = ((d + 180) % 360 + 360) % 360 - 180;
-  const n = seam.length, f = (d + 180) / 30, i = Math.floor(f) % n, u = f - Math.floor(f);
-  const p = k => seam[(k + n) % n][1];
-  const p0 = p(i - 1), p1 = p(i), p2 = p(i + 1), p3 = p(i + 2);
-  return .5 * (2 * p1 + (-p0 + p2) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u + (-p0 + 3 * p1 - 3 * p2 + p3) * u * u * u);
+// The visor is two shells: a tinted lime layer set back inside the helmet, and a clear glass skin in front of it that only adds
+// reflections (a studio "window wall" environment + the scene lights). The gap between them gives the glass its depth.
+const green = new THREE.MeshPhysicalMaterial({ map: lime, vertexColors: true, emissiveMap: lime, emissive: 0xffffff, emissiveIntensity: .3, roughness: .45, clearcoat: .6, clearcoatRoughness: .2 });
+function paneEnv() {
+  const s = new THREE.Scene(); s.background = new THREE.Color(0x05080a);
+  const wall = (dir, n, size, gap, power) => {
+    const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(power), side: THREE.DoubleSide });
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(size, size), m);
+      q.position.set((i - (n - 1) / 2) * (size + gap), (j - (n - 1) / 2) * (size + gap), 0); g.add(q);
+    }
+    g.position.copy(dir).multiplyScalar(6); g.lookAt(0, 0, 0); s.add(g);
+  };
+  wall(new THREE.Vector3(.45, .6, .65).normalize(), 3, 3.6, .22, 1.5);
+  wall(new THREE.Vector3(-.8, .3, .5).normalize(), 2, 4.2, .25, .7);
+  wall(new THREE.Vector3(.1, -.75, .65).normalize(), 2, 3.6, .25, .35);
+  wall(new THREE.Vector3(0, .5, -.9).normalize(), 2, 4.4, .3, .9);
+  const t = pmrem.fromScene(s, 0).texture; return t;
 }
-function domeGeo(R, cols = 160, rows = 56) {
-  const pos = [], nor = [], uv = [], idx = [];
+const glass = new THREE.MeshStandardMaterial({ color: 0xf2ffd0, metalness: 1, roughness: .1, envMap: paneEnv(), envMapIntensity: 1, transparent: true, opacity: .17, blending: THREE.AdditiveBlending, depthWrite: false });
+
+// The black seam: height (sin of latitude) by angle around the head, in degrees (0 = front, + = the figure's left).
+// High behind the figure's right ear, a steep dive across the face, a lazy S toward its left side, low round the back.
+const SEAM = [[-180, -.05], [-150, .48], [-125, .7], [-108, .66], [-90, .42], [-72, .1], [-60, -.16], [-46, -.34], [-30, -.4], [-13, -.34], [2, -.24], [20, -.17], [40, -.17], [62, -.27], [90, -.4], [130, -.46], [180, -.05]];
+const seamTab = (() => {
+  let a = new Float32Array(360);
+  for (let d = 0, k = 0; d < 360; d++) {
+    const x = d - 180; while (SEAM[k + 1][0] < x) k++;
+    a[d] = lerp(SEAM[k][1], SEAM[k + 1][1], (x - SEAM[k][0]) / (SEAM[k + 1][0] - SEAM[k][0]));
+  }
+  for (let pass = 0; pass < 3; pass++) {            // round the corners
+    const b = new Float32Array(360);
+    for (let d = 0; d < 360; d++) { let s = 0; for (let o = -5; o <= 5; o++) s += a[(d + o + 360) % 360]; b[d] = s / 11; }
+    a = b;
+  }
+  return a;
+})();
+function yb(th) {
+  const f = ((th / D2R + 180) % 360 + 360) % 360, i = Math.floor(f) % 360;
+  return lerp(seamTab[i], seamTab[(i + 1) % 360], f - Math.floor(f));
+}
+const domeDir = new THREE.Vector3(.38, .72, .58).normalize();
+function domeGeo(R, south = false, cols = 200, rows = 56) {
+  const pos = [], nor = [], uv = [], col = [], idx = [];
+  const ua = new THREE.Vector3(0, 1, 0).cross(domeDir).normalize(), ub = domeDir.clone().cross(ua);
   for (let i = 0; i <= cols; i++) {
     const th = i / cols * TAU, f0 = Math.asin(clamp(yb(th), -.99, .99));
     for (let j = 0; j <= rows; j++) {
-      const v = j / rows, f = lerp(f0, Math.PI / 2, 1 - (1 - v) * (1 - v));
+      const v = j / rows, f = lerp(f0, south ? -Math.PI / 2 : Math.PI / 2, 1 - (1 - v) * (1 - v));
       const x = Math.cos(f) * Math.sin(th), y = Math.sin(f), z = Math.cos(f) * Math.cos(th);
-      pos.push(x * R, y * R, z * R); nor.push(x, y, z); uv.push(i / cols, v);
+      pos.push(x * R, y * R, z * R); nor.push(x, y, z);
+      uv.push(.5 + .46 * (x * ua.x + y * ua.y + z * ua.z), .5 + .46 * (x * ub.x + y * ub.y + z * ub.z));
+      const e = 1 - Math.min(1, Math.abs(f - f0) / .75), k = e * e * (3 - 2 * e);   // deeper, more saturated green hugging the seam
+      col.push(lerp(1, .42, k), lerp(1, .78, k), lerp(1, .3, k));
     }
   }
   for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
     const a = i * (rows + 1) + j, b = a + rows + 1;
-    idx.push(a, b, a + 1, b, b + 1, a + 1);
+    south ? idx.push(a, a + 1, b, b, a + 1, b + 1) : idx.push(a, b, a + 1, b, b + 1, a + 1);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx); return g;
+}
+
+// Soft one-piece vinyl forms: signed-distance blobs meshed once at start-up with surface nets.
+const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * .25; };
+const sdEll = (x, y, z, cx, cy, cz, rx, ry, rz) => {
+  const px = (x - cx) / rx, py = (y - cy) / ry, pz = (z - cz) / rz, k0 = Math.hypot(px, py, pz), k1 = Math.hypot(px / rx, py / ry, pz / rz);
+  return k1 > 1e-6 ? k0 * (k0 - 1) / k1 : -Math.min(rx, ry, rz);
+};
+const sdCap = (x, y, z, ax, ay, az, bx, by, bz, r1, r2 = r1) => {
+  const dx = bx - ax, dy = by - ay, dz = bz - az, t = clamp(((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / (dx * dx + dy * dy + dz * dz), 0, 1);
+  return Math.hypot(x - ax - dx * t, y - ay - dy * t, z - az - dz * t) - lerp(r1, r2, t);
+};
+function sdfGeo(f, mn, mx, cell) {
+  const nx = Math.ceil((mx[0] - mn[0]) / cell) + 1, ny = Math.ceil((mx[1] - mn[1]) / cell) + 1, nz = Math.ceil((mx[2] - mn[2]) / cell) + 1;
+  const val = new Float32Array(nx * ny * nz), G = (i, j, k) => i + nx * (j + ny * k);
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) val[G(i, j, k)] = f(mn[0] + i * cell, mn[1] + j * cell, mn[2] + k * cell);
+  const cx = nx - 1, cy = ny - 1, C = (i, j, k) => i + cx * (j + cy * k);
+  const vid = new Int32Array(cx * cy * (nz - 1)).fill(-1), pos = [], nor = [], idx = [];
+  const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]], v = new Float32Array(8);
+  for (let k = 0; k < nz - 1; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) {
+    let m = 0;
+    for (let c = 0; c < 8; c++) { v[c] = val[G(i + (c & 1), j + (c >> 1 & 1), k + (c >> 2))]; if (v[c] < 0) m |= 1 << c; }
+    if (m === 0 || m === 255) continue;
+    let sx = 0, sy = 0, sz = 0, n = 0;
+    for (const [a, b] of E) {
+      if ((v[a] < 0) === (v[b] < 0)) continue;
+      const t = v[a] / (v[a] - v[b]);
+      sx += lerp(a & 1, b & 1, t); sy += lerp(a >> 1 & 1, b >> 1 & 1, t); sz += lerp(a >> 2, b >> 2, t); n++;
+    }
+    const x = mn[0] + (i + sx / n) * cell, y = mn[1] + (j + sy / n) * cell, z = mn[2] + (k + sz / n) * cell, e = cell * .5;
+    const gx = f(x + e, y, z) - f(x - e, y, z), gy = f(x, y + e, z) - f(x, y - e, z), gz = f(x, y, z + e) - f(x, y, z - e), gl = Math.hypot(gx, gy, gz) || 1;
+    vid[C(i, j, k)] = pos.length / 3; pos.push(x, y, z); nor.push(gx / gl, gy / gl, gz / gl);
+  }
+  const quad = (a, b, c, d, flip) => { if (a < 0 || b < 0 || c < 0 || d < 0) return; flip ? idx.push(a, c, b, a, d, c) : idx.push(a, b, c, a, c, d); };
+  for (let k = 1; k < nz - 1; k++) for (let j = 1; j < cy; j++) for (let i = 1; i < cx; i++) {
+    const s = val[G(i, j, k)] < 0;
+    if (s !== (val[G(i + 1, j, k)] < 0)) quad(vid[C(i, j - 1, k - 1)], vid[C(i, j, k - 1)], vid[C(i, j, k)], vid[C(i, j - 1, k)], !s);
+    if (s !== (val[G(i, j + 1, k)] < 0)) quad(vid[C(i - 1, j, k - 1)], vid[C(i - 1, j, k)], vid[C(i, j, k)], vid[C(i, j, k - 1)], !s);
+    if (s !== (val[G(i, j, k + 1)] < 0)) quad(vid[C(i - 1, j - 1, k)], vid[C(i, j - 1, k)], vid[C(i, j, k)], vid[C(i - 1, j, k)], !s);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setIndex(idx); return g;
 }
 
@@ -172,43 +265,61 @@ const bot = new THREE.Group();      // motion: float / tumble
 const spin = new THREE.Group();     // user drag rotation
 const body = new THREE.Group();     // the figure, centred
 bot.add(spin); spin.add(body); scene.add(bot);
-body.position.y = -1.95;
+body.position.y = -1.56;
 
-// head: white shell, raised lime dome, thick glossy black seam
+// head: slightly squashed white ball, lime dome, thick raised black seam
 const head = new THREE.Group();
-head.position.y = 2.7; head.rotation.z = .06; head.scale.setScalar(1.1);
-head.add(mesh(sphere(1, 96, 64), white));
-head.add(mesh(domeGeo(1.022), green));
+head.position.y = 2.16;
+const skull = new THREE.Group(); skull.scale.set(1, .91, .98); head.add(skull);
+skull.add(mesh(domeGeo(1, true), white));          // helmet shell (open where the visor sits)
+skull.add(mesh(domeGeo(.99), green));              // visor tint, set back
+const visor = mesh(domeGeo(1.004), glass); visor.renderOrder = 2; skull.add(visor);   // visor glass
 const pts = [];
-for (let i = 0; i < 240; i++) {
-  const th = i / 240 * TAU, y = yb(th), c = Math.sqrt(1 - y * y), r = 1.01;
+for (let i = 0; i < 360; i++) {
+  const th = i / 360 * TAU, y = yb(th), c = Math.sqrt(1 - y * y), r = 1.004;
   pts.push(new THREE.Vector3(r * c * Math.sin(th), r * y, r * c * Math.cos(th)));
 }
-head.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 480, .062, 16, true), black));
+skull.add(mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 540, .056, 14, true), black));
 body.add(head);
 
-// one-piece vinyl torso: narrow neck, sloping shoulders, round belly
-const prof = new THREE.SplineCurve([
-  [0, .58], [.22, .6], [.38, .66], [.48, .76], [.53, .9], [.54, 1.05], [.51, 1.22], [.46, 1.38], [.39, 1.5], [.28, 1.6], [.2, 1.68], [.17, 1.78], [.16, 1.95], [0, 1.95]
-].map(([x, y]) => new THREE.Vector2(x, y)));
-const torso = mesh(new THREE.LatheGeometry(prof.getPoints(60), 64), white);
-torso.scale.z = .8; body.add(torso);
+// torso: chest + round belly + hip stubs + sloping shoulders + a stub of a neck, all melted together
+const UP = .05, HIP = .31, HIPY = .62 + UP, SHX = .52, SHY = 1.1 + UP;
+const torsoSdf = (x, y, z) => {
+  y -= UP;
+  const ax = Math.abs(x);
+  let d = sdEll(x, y, z, 0, .82, .03, .58, .34, .46);
+  d = smin(d, sdEll(x, y, z, 0, 1.05, 0, .47, .34, .4), .16);
+  d = smin(d, sdCap(ax, y, z, HIP, .62, 0, HIP, .5, 0, .272), .1);
+  d = smin(d, sdCap(ax, y, z, .42, 1.12, 0, SHX, 1.1, 0, .135), .12);
+  return smin(d, sdCap(x, y, z, 0, 1.2, 0, 0, 1.45, 0, .22), .1);
+};
+body.add(mesh(sdfGeo(torsoSdf, [-.8, .2, -.6], [.8, 1.9, .62], .02), white));
 
-// arms: thick tubes from the shoulders down to big mitten fists by the hips
+// arms: thick tubes bowing out from the shoulders, ending in big mitten fists (thumb + knuckles) by the hips
 function arm(s) {
-  const p = new THREE.Group(); p.position.set(s * .36, 1.47, 0);
-  const path = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(s * .14, -.18, .01), new THREE.Vector3(s * .22, -.36, .04), new THREE.Vector3(s * .24, -.48, .06)]);
-  p.add(mesh(new THREE.TubeGeometry(path, 24, .135, 20, false), white));
-  const sh = mesh(sphere(.135), white); p.add(sh);
-  const fist = mesh(sphere(.22), white); fist.scale.set(.95, 1.05, 1.15); fist.position.set(s * .24, -.6, .06); p.add(fist);
-  const thumb = mesh(sphere(.085), white); thumb.scale.set(1, 1.3, 1); thumb.position.set(s * .15, -.5, .2); p.add(thumb);
+  const p = new THREE.Group(); p.position.set(s * SHX, SHY, 0);
+  const f = (x, y, z) => {
+    x *= s;
+    let d = sdCap(x, y, z, 0, 0, 0, .09, -.17, .01, .16, .155);
+    d = smin(d, sdCap(x, y, z, .09, -.17, .01, .07, -.36, .1, .155, .16), .06);
+    d = smin(d, sdEll(x, y, z, .04, -.46, .17, .225, .205, .25), .08);
+    d = smin(d, sdCap(x, y, z, -.05, -.3, .24, -.15, -.4, .31, .072, .066), .03);       // thumb
+    for (let i = 0; i < 3; i++) d = smin(d, sdEll(x, y, z, -.04 + i * .085, -.615, .24 - i * .03, .036, .05, .05), .025);   // knuckles
+    return d;
+  };
+  p.add(mesh(sdfGeo(f, [-.34, -.8, -.3], [.36, .22, .56], .016), white));
   body.add(p); return p;
 }
-// stubby legs with rounded feet
+// legs: short thick stumps with flat, round-edged soles
 function leg(s) {
-  const p = new THREE.Group(); p.position.set(s * .27, .7, 0);
-  const l = mesh(new THREE.CapsuleGeometry(.215, .3, 10, 24), white); l.position.y = -.33; p.add(l);
-  const foot = mesh(sphere(.22), white); foot.scale.set(1.02, .75, 1.2); foot.position.set(0, -.55, .05); p.add(foot);
+  const p = new THREE.Group(); p.position.set(s * HIP, HIPY, 0);
+  const f = (x, y, z) => {
+    const d = smin(sdCap(x, y, z, 0, .02, 0, 0, -.17, 0, .235, .287), sdCap(x, y, z, 0, -.17, 0, 0, -.44, 0, .287, .283), .03);   // top tucks inside the hips
+    const qx = Math.hypot(x, (z - .015) / 1.08) - .297 + .1, qy = Math.abs(y + .57) - .15 + .1;
+    const foot = Math.min(Math.max(qx, qy), 0) + Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) - .1;
+    return smin(d, foot, .16);
+  };
+  p.add(mesh(sdfGeo(f, [-.4, -.8, -.42], [.4, .36, .46], .02), white));
   body.add(p); return p;
 }
 const arms = [arm(1), arm(-1)], legs = [leg(1), leg(-1)];
@@ -270,7 +381,7 @@ addEventListener('deviceorientation', onOri);
 /* ---------- input: touch / mouse ---------- */
 const cv = renderer.domElement;
 const ptrs = new Map();
-let yaw = -0.2, pitch = 0.18, vyaw = 0, vpitch = 0, dragging = false, moved = 0, downAt = 0, lastMove = 0, idle = 0;
+let yaw = 0.3, pitch = 0.18, vyaw = 0, vpitch = 0, dragging = false, moved = 0, downAt = 0, lastMove = 0, idle = 0;
 let zoom = 1, pinch0 = 0, zoom0 = 1, mouse = { x: 0, y: 0 }, boop = 0, roll = 0;
 cv.addEventListener('pointerdown', e => {
   cv.setPointerCapture(e.pointerId);
@@ -348,7 +459,7 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h); camera.aspect = w / h;
   const t = Math.tan(22.5 * D2R);
-  baseDist = Math.max(5.6 / (2 * t), 3.4 / (2 * t * camera.aspect));
+  baseDist = Math.max(4.7 / (2 * t), 2.8 / (2 * t * camera.aspect));
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
@@ -442,7 +553,7 @@ function frame(now) {
     l.rotation.z = s * fall * .28;
   });
   head.rotation.x = fall * Math.sin(t * ff * .5) * .15;
-  head.rotation.z = .06 + fall * Math.sin(t * ff * .4) * .12;
+  head.rotation.z = fall * Math.sin(t * ff * .4) * .12;
 
   // tap "boop": squash and stretch
   if (boop > 0) {
